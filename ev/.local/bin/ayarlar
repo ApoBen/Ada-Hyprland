@@ -1,0 +1,13 @@
+#!/bin/sh
+# Terminal tabanlı ayar menüsü. "ayarlar ses" gibi doğrudan da açılır.
+tui() { command -v "$1" >/dev/null || { notify-send "Kurulu değil" "$1"; exit 1; }; exec kitty --class tui -o remember_window_size=no -o initial_window_width=1000 -o initial_window_height=650 "$@"; }
+secim=${1:-$(printf '%s\n' 'Ses' 'Ekran (çözünürlük, Hz, konum)' 'Bluetooth' 'Ağ' 'Sistem izleme' 'Tema' 'Kısayollar' | vicinae dmenu -p 'Ayarlar')}
+case $secim in
+    [Ss]es) tui wiremix ;;
+    [Ee]kran*) tui hyprmoncfg ;;
+    [Bb]luetooth) tui bluetui ;;
+    Ağ|ağ) tui nmtui ;;
+    [Ss]istem*) tui btop ;;
+    [Tt]ema) exec "$HOME/.local/bin/tema" ;;
+    [Kk]ısayollar) exec vicinae dmenu < "$HOME/.config/hypr/kisayollar.txt" ;;
+esac

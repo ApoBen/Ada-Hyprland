@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Ekran görüntüsü ve kaydı.
+  ekran duzenle    seç -> panoya + Satty'de düzenle        ekran kopyala  seç -> panoya
+  ekran monitor    farenin olduğu ekran -> dosya + pano    ekran sec      seçilen alanın resim dosyasını yazdır (ekran-ocr kullanır)
+  ekran video|gif  seç -> kaydet; kayıt sürerken yeniden çağrılırsa durdurur
+  ekran s          Super+S: alan seç ve düzenle; seçim açıkken bir daha basılırsa seçim ekranını (Ekran.qml) açar
+  ekran ac         seçim ekranını (Ekran.qml) aç
+Görüntüde ekran tuşa basıldığı an donar, seçim donmuş görüntüden yapılır: açık menüler de çıkar.
+duzenle, kopyala, video ve gif sonuna alan|pencere|ekran alabilir: yalnız o tür seçilir.
+Seçim: pencereye tıkla = pencere, boş yere tıkla = ekran, sürükle = alan, Esc = vazgeç."""
+import json, os, re, shutil, signal, subprocess, sys, time
+from pathlib import Path
+
+EV, CALISMA = Path.home(), Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+RESIM, VIDEO = EV / "Resimler/Ekran Görüntüleri", EV / "Videolar/Ekran Kayıtları"
+KAYIT = CALISMA / "ekran-kayit"  # süren kaydın süreç numarası
+SECIM = CALISMA / "ekran-secim"  # açık seçimin süreç numarası
+DONUK = CALISMA / "ekran-donuk.ppm"  # tuşa basıldığı andaki bütün ekranlar; Ekran.qml gösterir
+
+
+def hypr(ne):
+    return json.loads(subprocess.run(["hyprctl", ne, "-j"], capture_output=True, text=True, check=True).stdout)
+
+
+def bildir(baslik, metin="", *ek):
+    subprocess.run(["notify-send", "-a", "Ekran", *ek, baslik, metin])
+
+
+def kutular(ekranlar, pencereler, tur=""):
+    """Tıklanabilir alanlar: görünen pencereler ve ekranlar. İç içeyse slurp küçük olanı seçer."""
+    if tur == "alan":
+        return []
+    acik = {e[a]["name"] for e in ekranlar for a in ("activeWorkspace", "specialWorkspace")} - {""}
+    k = [(*p["at"], *p["size"]) for p in pencereler if p["workspace"]["name"] in acik and not p["hidden"]]
+    e = [(e["x"], e["y"], round(e["width"] / e["scale"]), round(e["height"] / e["scale"])) for e in ekranlar]
+    return k if tur == "pencere" else e if tur == "ekran" else k + e
+
+
+def kayit_alani(alan, ekranlar):
+    """Kayıt tek ekranda olur: alanı, ortasının düştüğü ekrana kırp; H.264 çift sayı ister."""
+    x, y, g, b = alan
+    def uzak(e):
+        return max(e["x"] - x - g / 2, 0, x + g / 2 - e["x"] - e["width"] / e["scale"]) + max(e["y"] - y - b / 2, 0, y + b / 2 - e["y"] - e["height"] / e["scale"])
+    e = min(ekranlar, key=uzak)
+    x2, y2 = min(x + g, e["x"] + round(e["width"] / e["scale"])), min(y + b, e["y"] + round(e["height"] / e["scale"]))
+    x, y = max(x, e["x"]), max(y, e["y"])
+    return e["name"], (x, y, (x2 - x) // 2 * 2, (y2 - y) // 2 * 2)
+
+
+def yaz(alan):
+    return "%d,%d %dx%d" % alan
+
+
+def secimi_kapat():
+    """Açık bir seçim varsa kapatır."""
+    try:
+        pid = int(SECIM.read_text())
+        if b"ekran" not in Path(f"/proc/{pid}/cmdline").read_bytes():
+            return False
+        os.kill(pid, signal.SIGTERM)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def qs(*arg):
+    return subprocess.run(["qs", "-c", "pencereler", "ipc", "call", *arg], capture_output=True, text=True)
+
+
+def dondur():
+    """Ekranları o anki hâliyle saklar ve üstlerini bu görüntüyle örter. Seçim ya da seçim ekranı zaten açıksa eldeki donmuş görüntü kalır."""
+    if secimi_kapat() and DONUK.exists():
+        return
+    yeni = DONUK.with_suffix(".yeni")
+    subprocess.run(["grim", "-t", "ppm", str(yeni)], check=True)  # önce çek, sonra sor: menü kapanmasın, görüntü kaymasın
+    if qs("ekran", "kapat").stdout.strip() == "donuk" and DONUK.exists():
+        return yeni.unlink()
+    yeni.rename(DONUK)
+    if qs("ekran", "dondur", str(DONUK)).returncode:
+        return  # ada çalışmıyor: örtü yok ama kesim yine donmuş görüntüden
+    son = time.monotonic() + 0.6
+    while time.monotonic() < son and json.dumps(hypr("layers")).count('"ekran-donuk"') < len(hypr("monitors")):
+        time.sleep(0.01)  # slurp örtüden sonra açılmalı ki üstünde kalsın
+
+
+def kirpma(alan, ekranlar, en):
+    """Yerleşimdeki alanı donmuş görüntünün piksellerine çevirir."""
+    x0, y0 = min(e["x"] for e in ekranlar), min(e["y"] for e in ekranlar)
+    o = en / (max(e["x"] + round(e["width"] / e["scale"]) for e in ekranlar) - x0)
+    return "%dx%d+%d+%d" % tuple(round(v * o) for v in (alan[2], alan[3], alan[0] - x0, alan[1] - y0))
+
+
+def donuktan(tur, dosya):
+    """Dondur, seçtir, seçileni dosyaya yaz."""
+    dondur()
+    try:
+        alan = sec(tur)
+    finally:
+        qs("ekran", "coz")
+    with open(DONUK, "rb") as f:
+        f.readline()
+        en = int(f.readline().split()[0])
+    subprocess.run(["magick", str(DONUK), "-crop", kirpma(alan, hypr("monitors"), en), "+repage", str(dosya)], check=True)
+    DONUK.unlink()
+    return dosya
+
+
+def sec(tur=""):
+    secimi_kapat()
+    SECIM.write_text(str(os.getpid()))
+    s = None
+    def birak(*_):
+        if s:
+            s.kill()
+        os._exit(0)
+    signal.signal(signal.SIGTERM, birak)
+    k = kutular(hypr("monitors"), hypr("clients"), tur) if tur != "alan" else []
+    s = subprocess.Popen(["slurp", "-d", "-b", "#00000066", "-c", "#ffffffff", "-s", "#ffffff1a", "-B", "#00000000", "-w", "2"] + (["-r"] if k and tur else []),
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    cikti = s.communicate("\n".join(map(yaz, k)))[0]
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    SECIM.unlink(missing_ok=True)
+    m = re.match(r"(-?\d+),(-?\d+) (\d+)x(\d+)", cikti)
+    if not m:
+        sys.exit()  # Esc
+    return tuple(map(int, m.groups()))
+
+
+def panoya(dosya):
+    with open(dosya, "rb") as f:
+        subprocess.run(["wl-copy", "-t", "image/png"], stdin=f, check=True)
+
+
+def damga(klasor, uzanti):
+    klasor.mkdir(parents=True, exist_ok=True)
+    return klasor / f"{time.strftime('%Y%m%d_%H%M%S')}.{uzanti}"
+
+
+def suren():
+    """Bizim başlattığımız, hâlâ çalışan kaydın numarası."""
+    try:
+        pid = int(KAYIT.read_text())
+        return pid if Path(f"/proc/{pid}/comm").read_text().strip() == "wf-recorder" else None
+    except (OSError, ValueError):
+        return None
+
+
+def ada(acik):
+    qs("ada", "kayit", "true" if acik else "false")
+
+
+def kaydet(tur, hedef=""):
+    if pid := suren():
+        os.kill(pid, signal.SIGINT)
+        return
+    if not shutil.which("wf-recorder"):
+        return bildir("Kayıt aracı eksik", "Kur: sudo pacman -S wf-recorder", "-u", "critical")
+    qs("ekran", "kapat")  # seçim ekranı ya da donmuş görüntü açıksa: video canlı ekrandan seçilir
+    qs("ekran", "coz")
+    ekran, alan = kayit_alani(sec(hedef), hypr("monitors"))
+    if min(alan[2:]) < 16:
+        return bildir("Alan çok küçük", "Pencereye tıkla ya da daha büyük bir alan çiz")
+    video = damga(VIDEO, "mp4")
+    komut = ["wf-recorder", "-y", "-o", ekran, "-g", yaz(alan), "-r", "60", "-f", str(video)]
+    # Arc A750 yalnız sabit kalitede (CQP) kodluyor, diğer kipler görüntüsüz dosya bırakıyor. Küçük alanı işlemci kodlar
+    komut += ["-c", "h264_vaapi", "-d", "/dev/dri/renderD128", "-p", "rc_mode=CQP", "-p", "qp=22"] if min(alan[2:]) >= 256 else ["-c", "libx264", "-x", "yuv420p"]
+    if tur == "video":  # bilgisayarın sesi; mikrofon değil
+        cikis = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True).stdout.strip()
+        komut += [f"--audio={cikis}.monitor"] if cikis else []
+    with open(CALISMA / "ekran-kayit.log", "w") as gunluk:
+        s = subprocess.Popen(komut, stdin=subprocess.DEVNULL, stdout=gunluk, stderr=gunluk)
+        KAYIT.write_text(str(s.pid))
+        ada(True)
+        try:
+            s.wait()
+        finally:
+            KAYIT.unlink(missing_ok=True)
+            ada(False)
+    akis = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(video)], capture_output=True, text=True)
+    if not akis.stdout.strip():
+        return bildir("Kayıt yapılamadı", f"Ayrıntı: {gunluk.name}", "-u", "critical")
+    sonuc = video
+    if tur == "gif":
+        bildir("GIF hazırlanıyor…")
+        gif = video.with_suffix(".gif")
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vf",
+            "fps=15,scale='min(960,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", str(gif)])
+        if r.returncode == 0:
+            video.unlink()
+            sonuc = gif
+        else:
+            bildir("GIF'e çevrilemedi", "Video olarak bırakıldı", "-u", "critical")
+    subprocess.run(["wl-copy", "-t", "text/uri-list", sonuc.as_uri()])
+    bildir("Kayıt hazır, panoda", f"{sonuc.name} · {sonuc.stat().st_size / 1e6:.1f} MB")
+
+
+def test():
+    e = [dict(name="A", x=0, y=0, width=1920, height=1080, scale=1, activeWorkspace={"name": "1"}, specialWorkspace={"name": ""}),
+         dict(name="B", x=1920, y=80, width=1920, height=1080, scale=1, activeWorkspace={"name": "2"}, specialWorkspace={"name": "special:x"})]
+    p = lambda alan, gizli=False: dict(at=[5, 6], size=[70, 80], workspace={"name": alan}, hidden=gizli)
+    assert kutular(e, [p("1"), p("3"), p("special:x"), p("2", True)]) == [(5, 6, 70, 80)] * 2 + [(0, 0, 1920, 1080), (1920, 80, 1920, 1080)]
+    assert kutular(e, [p("1")], "pencere") == [(5, 6, 70, 80)] and kutular(e, [p("1")], "alan") == []
+    assert kutular(e, [p("1")], "ekran") == [(0, 0, 1920, 1080), (1920, 80, 1920, 1080)]
+    assert kayit_alani((101, 50, 301, 201), e) == ("A", (101, 50, 300, 200))
+    assert kayit_alani((1800, 100, 1000, 500), e) == ("B", (1920, 100, 880, 500))   # iki ekrana taşan
+    assert kayit_alani((-10, -10, 100, 100), e) == ("A", (0, 0, 90, 90))
+    assert kirpma((1920, 80, 100, 50), e, 3840) == "100x50+1920+80"
+    assert kirpma((-100, 0, 50, 50), [dict(e[0], x=-1920), dict(e[1], x=0)], 7680) == "100x100+3640+0"  # solda ekran, 2 kat çözünürlük
+    print("tamam")
+
+
+def ana(ne, hedef=""):
+    if ne == "s":
+        if secimi_kapat():
+            qs("ekran", "ac")
+        else:
+            ana("duzenle", "alan")
+    elif ne == "ac":
+        dondur()
+        qs("ekran", "ac")
+    elif ne == "sec":
+        print(donuktan("", CALISMA / "ocr.png"))
+    elif ne == "kopyala":
+        panoya(donuktan(hedef, CALISMA / "ss.png"))
+    elif ne == "monitor":
+        dosya = damga(RESIM, "png")
+        subprocess.run(["grim", "-o", next(e["name"] for e in hypr("monitors") if e["focused"]), str(dosya)], check=True)
+        panoya(dosya)
+        bildir("Ekran kaydedildi, panoda", dosya.name)
+    elif ne == "duzenle":
+        f = donuktan(hedef, CALISMA / "ss.png")
+        panoya(f)
+        RESIM.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["satty", "-f", str(f), "-o", f"{RESIM}/%Y%m%d_%H%M%S.png", "--initial-tool", "arrow", "--copy-command", "wl-copy",
+                        "--actions-on-enter", "save-to-clipboard", "--save-after-copy", "--early-exit", "copy"])
+    elif ne in ("video", "gif"):
+        kaydet(ne, hedef)
+    elif ne == "yazi":
+        os.execv(EV / ".local/bin/ekran-ocr", ["ekran-ocr"])
+    elif ne == "--test":
+        test()
+    else:
+        sys.exit(__doc__)
+
+
+ana(*(sys.argv[1:3] or [""]))

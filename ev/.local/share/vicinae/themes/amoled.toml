@@ -1,0 +1,48 @@
+# AMOLED: tam siyah, gri-beyaz; renkler yalnız anlam taşıdığı yerde
+[meta]
+version = 1
+name = "AMOLED"
+description = "Tam siyah, sade"
+variant = "dark"
+
+[colors.core]
+background = "#000000"
+foreground = "#E8E8E8"
+secondary_background = "#0A0A0A"
+border = "#555555"
+accent = "#D0D0D0"
+
+[colors.accents]
+blue = "#82AAD6"
+green = "#86C99A"
+magenta = "#A99BD6"
+orange = "#DDA36F"
+purple = "#A99BD6"
+red = "#EF6B6B"
+yellow = "#DCC07A"
+cyan = "#83C5C9"
+
+[colors.syntax]
+keyword = "colors.accents.magenta"
+control_flow = "colors.accents.magenta"
+function = "colors.accents.green"
+type = "colors.accents.cyan"
+string = "colors.accents.yellow"
+number = "colors.accents.purple"
+constant = "colors.accents.purple"
+attribute = "colors.accents.cyan"
+preprocessor = "colors.accents.magenta"
+special = "colors.accents.magenta"
+heading = "colors.accents.purple"
+emphasis = "colors.accents.magenta"
+link = "colors.accents.cyan"
+link_target = "colors.accents.green"
+inline_code = "colors.accents.yellow"
+
+[colors.list.item.selection]
+background = "#262626"
+secondary_background = "#333333"
+
+
+[colors.grid.item]
+background = "#161616"

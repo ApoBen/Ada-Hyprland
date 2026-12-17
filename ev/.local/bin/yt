@@ -1,0 +1,7 @@
+#!/bin/bash
+# YouTube'da girişsiz ara, seç, mpv'de izle.  yt <arama>   |   yt -s <arama>: sadece ses
+ses=(); [[ $1 == -s ]] && { ses=(--no-video); shift; }
+[[ $* ]] || { echo "kullanım: yt [-s] <arama>"; exit 1; }
+liste=$(yt-dlp --flat-playlist --no-warnings --print $'%(id)s\t%(title)s\t%(channel)s\t%(duration_string)s' "ytsearch15:$*") && [[ $liste ]] || { echo "Sonuç gelmedi (internet ya da yt-dlp güncellemesi?)"; exit 1; }
+secim=$(fzf --delimiter='\t' --with-nth=2.. --tabstop=4 --layout=reverse --height=60% --border=rounded --color=16 --prompt='izle> ' <<<"$liste") || exit 0
+exec mpv "${ses[@]}" --ytdl-format='bestvideo[height<=1080]+bestaudio/best' "https://www.youtube.com/watch?v=${secim%%$'\t'*}"

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/pdf;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+X-KDE-MinNumberOfUrls=2
+Actions=pdf-birlestir;
+
+[Desktop Action pdf-birlestir]
+Name=PDF’leri birleştir
+Icon=document-import
+Exec=@HOME@/.local/bin/donustur pdf-birlestir %F

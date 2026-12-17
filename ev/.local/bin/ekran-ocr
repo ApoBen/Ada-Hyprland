@@ -1,0 +1,12 @@
+#!/bin/sh
+# Seçilen alandaki yazıyı panoya kopyalar (Türkçe + İngilizce)
+f=$("$HOME/.local/bin/ekran" sec)
+[ -n "$f" ] || exit 0
+# küçük ekran yazısı 3 kat büyütülünce daha doğru okunuyor
+yazi=$(magick "$f" -colorspace Gray -resize 300% png:- | tesseract - - -l tur+eng 2>/dev/null)
+if [ -n "$(printf %s "$yazi" | tr -d '[:space:]')" ]; then
+    printf %s "$yazi" | wl-copy
+    notify-send "Yazı panoya kopyalandı" "$(printf %s "$yazi" | head -c 200)"
+else
+    notify-send "Yazı bulunamadı" "tesseract-data-tur ve -eng kurulu mu?"
+fi

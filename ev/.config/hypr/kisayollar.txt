@@ -1,0 +1,42 @@
+Super (tek başına) veya Super + Space → Uygulama ara
+Super, sonra "all" yaz → Bütün uygulamalar (birini ötekinin üstüne sürükle = klasör)
+Ctrl + Esc (veya fareyi sağ alt köşeye götür) → Masaüstünü göster / geri al
+Super + Enter → Terminal
+Super + B → Brave
+Super + E → Dosyalar
+Super + K → Bu liste
+Super + A → Ayarlar (ses, ekran, bluetooth, ağ)
+Super + T → Tema seç
+Super + W → Sıradaki duvar kâğıdı
+Super + " (1'in solundaki tuş) → Açılır terminal
+Super + C → Pano geçmişi (yazarak ara, Enter kopyalar)
+Super + D → Pencere düzeni seç (kaydetmek için: ada → düzen düğmesi)
+Super + Shift + G → Oyun modu aç / kapat
+Super + Q → Pencereyi kapat
+Super + H → Pencereyi arkaya at / geri getir
+Super + Shift + H → Arkadakileri göster / gizle
+Super + F → Tam ekran
+Super + V → Yüzen pencere
+Super + J → Bölme yönünü değiştir
+Super + Ok → Pencereler arasında gez
+Super + Shift + Ok → Pencereyi taşı
+Super + Ctrl + Ok → Pencereyi boyutlandır
+Super + 1..9 → Çalışma alanına geç
+Super + Shift + 1..9 → Pencereyi çalışma alanına gönder
+Super + Tab → Önceki çalışma alanı
+Alt + Tab → Pencereler arasında geç (Shift ile geri)
+Super + G veya fare sol üst köşeye → Tüm pencereler
+Fare sağ üst köşeye → Küçük terminal (tekrar götürünce gizlenir)
+Super + Sol tıkla sürükle → Tepeye: ekranı kapla, yana: yarım, köşeye: çeyrek
+Super + Sol / Sağ tık → Fareyle taşı / boyutlandır
+Super + P → Pencereyi köşeye küçült, her alanda üstte tut / geri al
+Super + S → Ekran donar, alan seç, düzenle (açık menüler de çıkar; Enter kaydeder)
+Super + S, S → Seçim ekranı: görüntü / video / GIF, alan / pencere / ekran
+Super + Shift + S → Seçilen yerdeki yazıyı kopyala (OCR)
+Super + R → Video kaydet, bir daha basınca durdur
+Super + Shift + R → GIF kaydet, bir daha basınca durdur
+Print → Pencere / alan / ekran seç, panoya kopyala
+Shift + Print → Farenin olduğu ekranı kaydet
+Super + Print → Aynı seçim ekranı
+Super + L → Kilitle
+Super + Shift + E → Oturumdan çık

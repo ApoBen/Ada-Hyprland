@@ -1,0 +1,224 @@
+#!/usr/bin/python3
+"""Pencere düzenleri: ekranda görüneni kaydeder, sonra tek seferde geri kurar. Ada (Ada.qml) bunu kullanır.
+
+duzen                    menüden seç        duzen kur <ad>
+duzen kaydet <ad>        görünen pencereler duzen sil <ad>
+duzen uygulama <ad> <i>  i. uygulamayı aç/kapat
+duzen acilis <ad>        açılışta kur/kurma duzen giris   (oturum açılınca Hyprland çağırır)
+duzen --test
+"""
+import configparser, json, os, subprocess, sys, time
+from pathlib import Path
+
+DOSYA = Path.home() / ".config/duzenler.json"
+ATLA = {"acilir", "tui"}  # açılır terminal ve ayar pencereleri düzene girmez
+
+
+def oku():
+    try:
+        return json.loads(DOSYA.read_text())
+    except FileNotFoundError:
+        return {"acilis": "", "duzenler": []}
+
+
+def yaz(v):
+    DOSYA.write_text(json.dumps(v, ensure_ascii=False, indent=1))
+
+
+def hypr(ne):
+    return json.loads(subprocess.run(["hyprctl", ne, "-j"], capture_output=True, text=True, check=True).stdout)
+
+
+def yap(lua):
+    s = subprocess.run(["hyprctl", "dispatch", f"hl.dsp.{lua}"], capture_output=True, text=True).stdout.strip()
+    if s != "ok":
+        print(f"uyarı: {lua}: {s}", file=sys.stderr)
+
+
+def bildir(yazi):
+    subprocess.run(["notify-send", "-a", "Düzen", "Düzen", yazi])
+
+
+def masaustu_adi(sinif):
+    """Pencere sınıfından .desktop adını bulur (gtk-launch bununla açar)."""
+    kokler = [Path.home() / ".local/share", *map(Path, os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":"))]
+    esit = None
+    for d in (p for k in kokler for p in sorted((k / "applications").glob("*.desktop"))):
+        if d.stem.lower() == sinif.lower():
+            return d.stem
+        c = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            c.read(d)
+            if c.get("Desktop Entry", "StartupWMClass", fallback="").lower() == sinif.lower():
+                esit = esit or d.stem
+        except (configparser.Error, UnicodeDecodeError):
+            pass
+    return esit
+
+
+def kaydet(ad):
+    ekranlar = {m["id"]: m for m in hypr("monitors")}
+    uyg, olmayan = [], []
+    for c in hypr("clients"):
+        m = ekranlar.get(c["monitor"])
+        if not m or c["workspace"]["id"] != m["activeWorkspace"]["id"] or c["class"] in ATLA:
+            continue
+        komut = masaustu_adi(c["class"])
+        if not komut:
+            olmayan.append(c["class"] or c["title"])
+            continue
+        uyg.append({"sinif": c["class"], "komut": komut, "acik": True, "ekran": m["name"], "alan": c["workspace"]["id"],
+                    "yuzen": c["floating"], "kutu": [c["at"][0] - m["x"], c["at"][1] - m["y"], *c["size"]]})
+    if not uyg:
+        return bildir("Ekranda kaydedilecek pencere yok")
+    v = oku()
+    v["duzenler"] = [d for d in v["duzenler"] if d["ad"] != ad] + [{"ad": ad, "uygulamalar": uyg}]
+    yaz(v)
+    bildir(f"“{ad}” kaydedildi: {len(uyg)} pencere" + (f". Alınamayan: {', '.join(olmayan)}" if olmayan else ""))
+
+
+def plan(kutular):
+    """Kutuları (x, y, w, h) döşeme adımlarına çevirir: [(bölünecek, gelen, yön, oran)]; ilk pencere 0. sıradadır."""
+    adim = []
+    def bol(k):
+        if len(k) < 2:
+            return
+        for e, yon in ((0, "r"), (1, "d")):
+            s = sorted(k, key=lambda i: kutular[i][e])
+            for n in range(1, len(s)):
+                bit = max(kutular[i][e] + kutular[i][e + 2] for i in s[:n])
+                if bit <= kutular[s[n]][e] + 4:
+                    bas, son = kutular[s[0]][e], max(kutular[i][e] + kutular[i][e + 2] for i in s)
+                    a, b = ilk(s[:n]), ilk(s[n:])
+                    adim.append((a, b, yon, round(min(1.9, max(0.1, 2 * ((bit + kutular[s[n]][e]) / 2 - bas) / (son - bas))), 3)))
+                    bol(s[:n]); bol(s[n:])
+                    return
+        for a, b in zip(k, k[1:]):  # düzgün bölünmüyorsa yan yana diz
+            adim.append((a, b, "r", 1.0))
+    def ilk(k):
+        return min(k, key=lambda i: (kutular[i][0] + kutular[i][1], i))
+    hepsi = list(range(len(kutular)))
+    bol(hepsi)
+    return ilk(hepsi), adim
+
+
+def pencereleri_bul(uyg):
+    """Açık pencereleri eşleştirir, eksikleri açıp bekler. Dönen: uygulama sırası -> pencere adresi"""
+    es = {}
+    def esle():
+        for tam in (True, False):  # önce zaten yerinde olanlar
+            for i, u in enumerate(uyg):
+                if i in es:
+                    continue
+                for c in hypr("clients"):
+                    if c["class"].lower() == u["sinif"].lower() and c["address"] not in es.values() and (not tam or c["workspace"]["id"] == u["alan"]):
+                        es[i] = c["address"]
+                        break
+    esle()
+    for i, u in enumerate(uyg):
+        if i not in es:
+            yap(f"exec_cmd([[gtk-launch {u['komut']}]])")
+    son = time.time() + 20
+    while len(es) < len(uyg) and time.time() < son:
+        time.sleep(0.3)
+        esle()
+    return es
+
+
+def kur(ad):
+    d = next((d for d in oku()["duzenler"] if d["ad"] == ad), None)
+    if not d:
+        sys.exit(f"Böyle bir düzen yok: {ad}")
+    uyg = [u for u in d["uygulamalar"] if u["acik"]]
+    es = pencereleri_bul(uyg)
+    ekranlar = {m["name"] for m in hypr("monitors")}
+    pen = {c["address"]: c for c in hypr("clients")}
+    alanlar = sorted({u["alan"] for u in uyg})
+    bos = max([9, *(c["workspace"]["id"] for c in pen.values())]) + 1
+    bos = next((n for n in range(1, 10) if n not in alanlar and all(c["workspace"]["id"] != n for c in pen.values())), bos)
+    for a, c in pen.items():
+        w = f'window = "address:{a}"'
+        if a in es.values():
+            if c["fullscreen"]:
+                yap(f'window.fullscreen({{ action = "unset", {w} }})')
+            yap(f'window.move({{ workspace = "special:kurulum", follow = false, {w} }})')
+        elif c["workspace"]["id"] in alanlar:  # düzende olmayanlar kapanmaz, boş bir alana geçer
+            yap(f'window.move({{ workspace = {bos}, follow = false, {w} }})')
+    for alan in alanlar:
+        bu = [(u, es[i]) for i, u in enumerate(uyg) if u["alan"] == alan and i in es]
+        if not bu:
+            continue
+        ekran = bu[0][0]["ekran"]
+        if ekran in ekranlar:
+            yap(f'focus({{ monitor = "{ekran}" }})')
+            yap(f"focus({{ workspace = {alan} }})")
+            yap(f'workspace.move({{ workspace = {alan}, monitor = "{ekran}" }})')
+        yap(f"focus({{ workspace = {alan} }})")
+        def getir(a, yuzen):
+            yap(f'window.float({{ action = "{"enable" if yuzen else "disable"}", window = "address:{a}" }})')
+            yap(f'window.move({{ workspace = {alan}, follow = false, window = "address:{a}" }})')
+        doseli = [(u, a) for u, a in bu if not u["yuzen"]]
+        if doseli:
+            ilk, adimlar = plan([u["kutu"] for u, _ in doseli])
+            getir(doseli[ilk][1], False)
+            for bolunen, gelen, yon, oran in adimlar:
+                yap(f'focus({{ window = "address:{doseli[bolunen][1]}" }})')
+                yap(f'layout("preselect {yon}")')
+                getir(doseli[gelen][1], False)
+                yap(f'focus({{ window = "address:{doseli[gelen][1]}" }})')
+                yap(f'layout("splitratio {oran} exact")')
+        m = next(m for m in hypr("monitors") if m["activeWorkspace"]["id"] == alan)
+        for u, a in bu:
+            if u["yuzen"]:
+                x, y, w, h = u["kutu"]
+                getir(a, True)
+                yap(f'window.resize({{ x = {w}, y = {h}, window = "address:{a}" }})')
+                yap(f'window.move({{ x = {m["x"] + x}, y = {m["y"] + y}, window = "address:{a}" }})')
+    eksik = [u["komut"] for i, u in enumerate(uyg) if i not in es]
+    if eksik:
+        bildir("Açılamadı: " + ", ".join(eksik))
+
+
+def test():
+    assert plan([(0, 0, 50, 100), (50, 0, 50, 100)]) == (0, [(0, 1, "r", 1.0)])
+    assert plan([(50, 0, 50, 100), (0, 0, 50, 100)]) == (1, [(1, 0, "r", 1.0)])
+    assert plan([(0, 0, 70, 100), (70, 0, 30, 40), (70, 40, 30, 60)]) == (0, [(0, 1, "r", 1.4), (1, 2, "d", 0.8)])
+    assert plan([(0, 0, 9, 9)]) == (0, [])
+    assert masaustu_adi("kitty") == "kitty"
+    print("düzen sağlam")
+
+
+def main():
+    v, arg = oku(), sys.argv[1:]
+    adlar = [d["ad"] for d in v["duzenler"]]
+    match arg:
+        case ["--test"]:
+            test()
+        case []:
+            s = subprocess.run(["vicinae", "dmenu", "-p", "Düzen seç"], input="\n".join(adlar), capture_output=True, text=True).stdout.strip()
+            if s in adlar:
+                kur(s)
+        case ["kaydet", ad] if ad.strip():
+            kaydet(ad.strip())
+        case ["kur", ad]:
+            kur(ad)
+        case ["giris"]:
+            if v["acilis"] in adlar:
+                kur(v["acilis"])
+        case ["sil", ad]:
+            v["duzenler"] = [d for d in v["duzenler"] if d["ad"] != ad]
+            v["acilis"] = "" if v["acilis"] == ad else v["acilis"]
+            yaz(v)
+        case ["acilis", ad] if ad in adlar:
+            v["acilis"] = "" if v["acilis"] == ad else ad
+            yaz(v)
+        case ["uygulama", ad, i] if ad in adlar:
+            u = v["duzenler"][adlar.index(ad)]["uygulamalar"][int(i)]
+            u["acik"] = not u["acik"]
+            yaz(v)
+        case _:
+            sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Takılı seri kartlar.  seri liste -> JSON (ada okur)   seri ac PORT HIZ -> seri ekran (çıkış: Ctrl+])"""
+import json, os, re, sys
+from serial.tools import list_ports
+
+CIP = {0x303A: "ESP32", 0x10C4: "CP210x", 0x1A86: "CH340", 0x0403: "FTDI", 0x2341: "Arduino", 0x2E8A: "Pico", 0x0483: "STM32"}
+
+
+def liste(portlar):
+    return [{"port": p.device, "ad": CIP.get(p.vid) or p.product or "Seri aygıt"} for p in sorted(portlar) if p.vid is not None]
+
+
+if sys.argv[1:2] == ["liste"]:
+    print(json.dumps(liste(list_ports.comports()), ensure_ascii=False))
+elif sys.argv[1:2] == ["ac"] and len(sys.argv) == 4 and re.fullmatch(r"/dev/[\w/.-]+", sys.argv[2]) and sys.argv[3].isdigit():
+    os.execvp("kitty", ["kitty", "--class", "tui", "--title", f"{sys.argv[2]} · {sys.argv[3]}", "--hold",
+                        sys.executable, "-m", "serial.tools.miniterm", "-f", "direct", sys.argv[2], sys.argv[3]])
+elif sys.argv[1:] == ["--test"]:
+    P = type("P", (), {"__init__": lambda s, **k: s.__dict__.update(k), "__lt__": lambda a, b: a.device < b.device})
+    assert liste([P(device="/dev/ttyUSB1", vid=0x10C4, product="x"), P(device="/dev/ttyACM0", vid=0x303A, product=None), P(device="/dev/ttyS0", vid=None, product=None),
+                  P(device="/dev/ttyUSB2", vid=1, product="Kart")]) == [{"port": "/dev/ttyACM0", "ad": "ESP32"}, {"port": "/dev/ttyUSB1", "ad": "CP210x"}, {"port": "/dev/ttyUSB2", "ad": "Kart"}]
+    print("tamam")
+else:
+    sys.exit(__doc__)

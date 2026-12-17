@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Sağ tık menüsünün dosya işlemleri (~/.local/share/kio/servicemenus/donustur-*.desktop).
+donustur <işlem> dosya...
+  resim: jpg png webp kucult pdf yazi duvar     video/ses: mp4 gif video-kucult mp3
+  pdf:   pdf-birlestir pdf-resim pdf-kucult      donustur --test
+Asıl dosyaya dokunmaz; sonuç yanına yeni adla yazılır, var olanın üstüne yazmaz."""
+import json, os, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+BEYAZ = ["-background", "white", "-alpha", "remove", "-alpha", "off"]  # JPG saydamlık tutmaz, siyah olmasın
+RESIM = {"jpg": ("jpg", "", [*BEYAZ, "-quality", "92"]), "png": ("png", "", []), "webp": ("webp", "", ["-quality", "88"]),
+         "kucult": ("jpg", "-kucuk", ["-resize", "1920x1920>", *BEYAZ, "-quality", "82"])}
+GIF = "fps=15,scale='min(960,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+X264 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart"]
+
+
+class Hata(Exception):
+    pass
+
+
+def bildir(baslik, metin="", *ek):
+    subprocess.run(["notify-send", "-a", "Dönüştür", *ek, baslik, metin])
+
+
+def calistir(*komut, **k):
+    r = subprocess.run(komut, stderr=subprocess.PIPE, stdout=k.pop("stdout", subprocess.DEVNULL), **k)
+    if r.returncode:
+        satir = r.stderr.decode(errors="replace").strip().splitlines()
+        raise Hata(satir[-1][:160] if satir else f"{komut[0]} başarısız")
+    return r
+
+
+def yerlestir(gecici, kaynak, ek, uzanti):
+    """Geçici sonucu kaynağın yanına, boş bir ada taşır."""
+    n, hedef = 2, kaynak.with_name(f"{kaynak.stem}{ek}{uzanti}")
+    while hedef.exists():
+        hedef = kaynak.with_name(f"{kaynak.stem}{ek} ({n}){uzanti}")
+        n += 1
+    os.rename(gecici, hedef)
+    return hedef
+
+
+def gecici(kaynak):
+    return tempfile.TemporaryDirectory(dir=kaynak.parent, prefix=".donustur-")
+
+
+def magick(kaynak, hedef, ek):
+    # dosya adı magick'e verilmez: adındaki %, *, [ ] ve : karakterlerini yorumluyor. [0] = hareketlinin ilk karesi
+    with open(kaynak, "rb") as g, open(hedef, "wb") as c:
+        calistir("magick", "-[0]", "-auto-orient", *ek, f"{Path(hedef).suffix[1:]}:-", stdin=g, stdout=c)
+
+
+def resim(islem, f):
+    uzanti, ad_eki, ek = RESIM[islem]
+    if not ad_eki and f.suffix.lower().replace("jpeg", "jpg") == f".{uzanti}":
+        raise Hata(f"zaten {uzanti.upper()}")
+    with gecici(f) as d:
+        magick(f, f"{d}/s.{uzanti}", ek)
+        return yerlestir(f"{d}/s.{uzanti}", f, ad_eki, f".{uzanti}")
+
+
+def ffmpeg(f, uzanti, *ek, ad_eki=""):
+    with gecici(f) as d:
+        calistir("ffmpeg", "-v", "error", "-nostdin", "-i", f"file:{f}", *ek, f"{d}/s{uzanti}")
+        return yerlestir(f"{d}/s{uzanti}", f, ad_eki, uzanti)
+
+
+def mp4(f):
+    if f.suffix.lower() == ".mp4":
+        raise Hata("zaten MP4")
+    a = json.loads(calistir("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt", "-of", "json", f"file:{f}", stdout=subprocess.PIPE).stdout)["streams"]
+    if all((s["codec_type"], s.get("codec_name"), s.get("pix_fmt")) in {("video", "h264", "yuv420p"), ("audio", "aac", None)} for s in a):
+        return ffmpeg(f, ".mp4", "-c", "copy", "-movflags", "+faststart")  # içi zaten uygun: yalnız kabı değişir, anında biter
+    return ffmpeg(f, ".mp4", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", *X264, "-crf", "20")
+
+
+def video_kucult(f):
+    olcek = "scale=w='min(1280,iw)':h='min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    return kuculdu_mu(f, ffmpeg(f, ".mp4", "-vf", olcek, *X264, "-crf", "28", "-b:a", "96k", ad_eki="-kucuk"))
+
+
+def kuculdu_mu(f, sonuc):
+    if sonuc.stat().st_size >= f.stat().st_size:
+        sonuc.unlink()
+        raise Hata("zaten yeterince küçük")
+    return sonuc
+
+
+def pdf_kucult(f):
+    with gecici(f) as d:
+        calistir("gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/ebook", "-o", f"{d}/s.pdf", str(f))
+        return kuculdu_mu(f, yerlestir(f"{d}/s.pdf", f, "-kucuk", ".pdf"))
+
+
+def pdf_resim(f):
+    with gecici(f) as d:
+        os.mkdir(f"{d}/s")
+        calistir("pdftoppm", "-png", "-r", "150", str(f), f"{d}/s/sayfa")
+        return yerlestir(f"{d}/s", f, "", "")
+
+
+def pdf_birlestir(fs):
+    if len(fs) < 2:
+        raise Hata("en az iki PDF seç")
+    with gecici(fs[0]) as d:
+        calistir("pdfunite", *map(str, fs), f"{d}/s.pdf")
+        return yerlestir(f"{d}/s.pdf", fs[0], "-birlesik", ".pdf")
+
+
+def resimden_pdf(fs):
+    with gecici(fs[0]) as d:
+        sayfalar = [f"{d}/{i:04}.jpg" for i in range(len(fs))]
+        with ThreadPoolExecutor(6) as h:
+            list(h.map(lambda x: magick(x[0], x[1], [*BEYAZ, "-quality", "92"]), zip(fs, sayfalar)))
+        calistir("magick", *sayfalar, "-units", "PixelsPerInch", "-density", "150", f"{d}/s.pdf")
+        return yerlestir(f"{d}/s.pdf", fs[0], "", ".pdf")
+
+
+def yazi(fs):
+    metin = []
+    for f in fs:
+        with tempfile.TemporaryDirectory() as d:
+            magick(f, f"{d}/s.png", ["-colorspace", "Gray", "-resize", "200%"])
+            metin.append(calistir("tesseract", f"{d}/s.png", "-", "-l", "tur+eng", stdout=subprocess.PIPE).stdout.decode().strip())
+    metin = "\n\n".join(filter(None, metin))
+    if not metin:
+        raise Hata("resimde yazı bulunamadı")
+    subprocess.run(["wl-copy"], input=metin.encode(), check=True)
+    return metin
+
+
+TEK = {**{i: (lambda f, i=i: resim(i, f)) for i in RESIM}, "mp4": mp4, "video-kucult": video_kucult, "pdf-kucult": pdf_kucult, "pdf-resim": pdf_resim,
+       "gif": lambda f: ffmpeg(f, ".gif", "-vf", GIF), "mp3": lambda f: ffmpeg(f, ".mp3", "-vn", "-c:a", "libmp3lame", "-q:a", "2")}
+HEP = {"pdf": resimden_pdf, "pdf-birlestir": pdf_birlestir}
+
+
+def yap(islem, fs):
+    """(sonuçlar, hatalar)"""
+    def dene(is_, x, ad):
+        try:
+            return is_(x), None
+        except (Hata, OSError) as e:
+            return None, f"{ad}: {getattr(e, 'strerror', None) or e}"
+    if islem in HEP:
+        r = [dene(HEP[islem], fs, fs[0].name)]
+    else:
+        with ThreadPoolExecutor(6 if islem in RESIM else 1) as h:
+            r = list(h.map(lambda f: dene(TEK[islem], f, f.name), fs))
+    return [a for a, _ in r if a], [b for _, b in r if b]
+
+
+def test():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        zor = d / "a%d [1]:*ş.webp"
+        calistir("magick", "-size", "3000x200", "xc:red", f"{d}/x.webp"); os.rename(d / "x.webp", zor)
+        ad = lambda islem, *fs: [p.name for p in yap(islem, list(fs))[0]]
+        assert ad("jpg", zor) == ["a%d [1]:*ş.jpg"] and ad("jpg", zor) == ["a%d [1]:*ş (2).jpg"]
+        assert ad("png", zor) and ad("kucult", zor) and zor.exists()
+        assert yap("webp", [zor]) == ([], [f"{zor.name}: zaten WEBP"])
+        assert ad("pdf", zor, d / "a%d [1]:*ş.png") == ["a%d [1]:*ş.pdf"]
+        p = d / "a%d [1]:*ş.pdf"
+        assert ad("pdf-birlestir", p, p) and ad("pdf-resim", p) and len(list((d / "a%d [1]:*ş").iterdir())) == 2
+        for kod, v in (("libx264", d / "v:1.mkv"), ("libvpx", d / "v%2.webm")):
+            calistir("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=321x240:d=1" if kod == "libvpx" else "testsrc2=s=1920x1080:d=1", "-f", "lavfi", "-i", "sine=d=1",
+                     "-c:v", kod, "-pix_fmt", "yuv420p", *(["-c:a", "aac", "-b:v", "20M"] if kod == "libx264" else []), f"file:{v}")
+            assert ad("mp4", v) and ad("gif", v) and ad("mp3", v), v
+        assert ad("video-kucult", d / "v:1.mkv")
+        bozuk = d / "bozuk.png"; bozuk.write_text("x")
+        assert yap("jpg", [bozuk])[0] == [] and len(yap("jpg", [bozuk])[1]) == 1
+        assert not list(d.glob(".donustur*"))
+    print("tamam")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--test"]:
+        sys.exit(test())
+    islem, fs = (sys.argv[1], [Path(os.path.abspath(f)) for f in sys.argv[2:]]) if len(sys.argv) > 2 else (None, [])
+    if islem == "yazi":
+        try:
+            bildir("Yazı panoya kopyalandı", yazi(fs)[:200])
+        except Hata as e:
+            bildir("Olmadı", str(e))
+    elif islem == "duvar":
+        k = Path.home() / ".config/temalar/hepsi"
+        k.mkdir(parents=True, exist_ok=True)
+        try:
+            with gecici(k / "x") as d:  # hep JPG'ye çevrilir: uzantısı yanlış ya da hyprpaper'ın bilmediği türler de çalışsın
+                magick(fs[0], f"{d}/s.jpg", [*BEYAZ, "-quality", "95"])
+                yeni = yerlestir(f"{d}/s.jpg", k / fs[0].name, "", ".jpg")
+            subprocess.run([Path.home() / ".local/bin/tema", "duvar", str(yeni)], check=True)
+        except (Hata, OSError, subprocess.CalledProcessError) as e:
+            bildir("Duvar kâğıdı olmadı", str(e))
+    elif islem in TEK or islem in HEP:
+        if islem not in RESIM:
+            bildir("Hazırlanıyor…", ", ".join(f.name for f in fs)[:120], "-t", "2000")
+        tamam, hata = yap(islem, fs)
+        adlar = "\n".join([p.name for p in tamam][:4] + hata[:4])
+        bildir("Hazır" if not hata else f"{len(hata)} dosya olmadı" if tamam else "Olmadı", adlar, *(["-u", "critical"] if hata and not tamam else []))
+    else:
+        sys.exit(__doc__)

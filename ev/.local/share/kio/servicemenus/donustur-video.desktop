@@ -1,0 +1,29 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=video/*;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+X-KDE-Submenu=Dönüştür
+Icon=document-export
+Actions=mp4;video-kucult;gif;mp3;
+
+[Desktop Action mp4]
+Name=MP4 yap
+Icon=video-mp4
+Exec=@HOME@/.local/bin/donustur mp4 %F
+
+[Desktop Action video-kucult]
+Name=Küçült (720p)
+Icon=zoom-out
+Exec=@HOME@/.local/bin/donustur video-kucult %F
+
+[Desktop Action gif]
+Name=GIF yap
+Icon=image-gif
+Exec=@HOME@/.local/bin/donustur gif %F
+
+[Desktop Action mp3]
+Name=Sesini al (MP3)
+Icon=audio-mpeg
+Exec=@HOME@/.local/bin/donustur mp3 %F

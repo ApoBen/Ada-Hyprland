@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""Masaüstü teması: çubuk, terminal, bildirim, kilit, pencere kenarı, Vicinae, duvar kâğıdı.
+
+tema          menüden seç        tema <ad>     doğrudan uygula
+tema duvar    sıradaki duvar k.  tema --test   tüm temaları denetle (bir şey değiştirmez)
+tema duvar <dosya>  temalar/ içindeki o resim
+Kendi resimlerin: ~/.config/temalar/<ad>/ (yalnız o tema) veya ~/.config/temalar/hepsi/ (her tema)
+"""
+import json, re, shutil, subprocess, sys, tomllib
+from pathlib import Path
+
+# renklerin tek kaynağı: Vicinae'nin hazır temaları + kendi temaların (amoled gibi)
+TEMALAR = [Path("/usr/share/vicinae/themes"), Path.home() / ".local/share/vicinae/themes"]
+CFG = Path.home() / ".config"
+DURUM = Path.home() / ".local/state/tema.json"
+ONBELLEK = Path.home() / ".cache/tema"
+TABAN = [Path(f"/usr/share/wallpapers/{p}/5120x2880.png") for p in
+         ("Next/contents/images_dark", "Horos/contents/images", "Air/contents/images")]
+
+
+def oku(ad):
+    d = tomllib.loads(next(p for k in TEMALAR if (p := k / f"{ad}.toml").exists()).read_text())
+    def coz(v):  # "colors.accents.blue" gibi başvurular
+        while not v.startswith("#"):
+            hedef = d
+            for k in v.split("."):
+                hedef = hedef[k]
+            v = hedef
+        return v.lower()
+    core, acc = d["colors"]["core"], d["colors"]["accents"]
+    r = {k: coz(acc[k]) for k in ("red", "green", "yellow", "blue", "magenta", "cyan")}
+    r |= {"bg": coz(core["background"]), "bg2": coz(core["secondary_background"]),
+          "fg": coz(core["foreground"]), "border": coz(core["border"]), "accent": coz(core["accent"])}
+    return d["meta"]["name"], r
+
+
+def koyu_mu(renk):
+    return sum(int(renk[i:i + 2], 16) for i in (1, 3, 5)) < 384
+
+
+def dosyalar(r):
+    h = {k: v[1:] for k, v in r.items()}
+    ansi = [r["bg2"], r["red"], r["green"], r["yellow"], r["blue"], r["magenta"], r["cyan"], r["fg"]]
+    parlak = [r["border"], *ansi[1:]]
+    return {
+        "waybar/renkler.css": "".join(f"@define-color {k} {v};\n" for k, v in r.items()),
+        "kitty/renkler.conf": "\n".join([
+            f"background {r['bg']}", f"foreground {r['fg']}", f"cursor {r['fg']}",
+            f"cursor_text_color {r['bg']}", f"selection_background {r['border']}",
+            f"selection_foreground {r['fg']}", f"url_color {r['cyan']}",
+            *(f"color{i} {c}" for i, c in enumerate(ansi + parlak))]) + "\n",
+        "quickshell/pencereler/renkler.json": json.dumps(r),
+        "hypr/renkler-kilit.conf": "".join(f"${k} = rgb({v})\n" for k, v in h.items()),
+        "hypr/renkler.lua": f'return {{ a = "rgba({h["accent"]}ff)", b = "rgba({h["magenta"]}ff)", '
+                            f'pasif = "rgba({h["border"]}aa)" }}\n',
+    }
+
+
+def kde_semasi(ad, r):
+    """Dolphin vb. Qt uygulamaları için KDE renk şeması."""
+    rgb = {k: ",".join(str(int(v[i:i + 2], 16)) for i in (1, 3, 5)) for k, v in r.items()}
+    def grup(isim, bg, alt, fg="fg"):
+        secili = fg == "bg"
+        return (f"[Colors:{isim}]\nBackgroundNormal={rgb[bg]}\nBackgroundAlternate={rgb[alt]}\n"
+                f"DecorationFocus={rgb['accent']}\nDecorationHover={rgb['accent']}\n"
+                f"ForegroundNormal={rgb[fg]}\nForegroundActive={rgb[fg if secili else 'accent']}\n"
+                f"ForegroundInactive={rgb[fg]}\nForegroundLink={rgb[fg if secili else 'blue']}\n"
+                f"ForegroundVisited={rgb['magenta']}\nForegroundNegative={rgb['red']}\n"
+                f"ForegroundNeutral={rgb['yellow']}\nForegroundPositive={rgb['green']}\n\n")
+    return (f"[General]\nColorScheme=Tema-{ad}\nName=Tema {ad}\n\n"
+            + "".join(grup(i, b, a) for i, b, a in (
+                ("Window", "bg", "bg2"), ("View", "bg2", "bg"), ("Button", "bg2", "border"), ("Tooltip", "bg2", "bg"),
+                ("Complementary", "bg2", "bg"), ("Header", "bg", "bg2"), ("Header][Inactive", "bg", "bg2")))
+            + grup("Selection", "accent", "accent", "bg")
+            + f"[WM]\nactiveBackground={rgb['bg']}\nactiveForeground={rgb['fg']}\nactiveBlend={rgb['fg']}\n"
+              f"inactiveBackground={rgb['bg2']}\ninactiveForeground={rgb['fg']}\ninactiveBlend={rgb['fg']}\n")
+
+
+def duvarlar(ad):
+    resim = [p for k in (ad, "hepsi") for p in sorted((CFG / "temalar" / k).glob("*")) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
+    return resim + [p for p in TABAN if p.exists()]
+
+
+def boya(kaynak, ad, r):
+    """Hazır duvar kâğıdını temanın renklerine çevirir; kullanıcının resmine dokunmaz."""
+    if kaynak not in TABAN:
+        return kaynak
+    cikti = ONBELLEK / f"{ad}-{kaynak.parts[4]}.png"
+    if not cikti.exists():
+        ONBELLEK.mkdir(parents=True, exist_ok=True)
+        gecis = [r["bg2"], r["bg"], r["border"], r["accent"], r["magenta"]]
+        if not koyu_mu(r["bg"]):
+            gecis = [r["accent"], r["border"], r["bg2"], r["bg"]]
+        gecici = cikti.with_suffix(".tmp.png")
+        subprocess.run(["magick", str(kaynak), "-resize", "1920x1080^", "-gravity", "center", "-extent", "1920x1080",
+                        "-colorspace", "Gray", "-normalize", "-colorspace", "sRGB",
+                        "(", "-size", "1x1", *(f"xc:{c}" for c in gecis), "-append",
+                        "-filter", "Triangle", "-resize", "1x256!", ")", "-clut", str(gecici)], check=True)
+        gecici.rename(cikti)
+    return cikti
+
+
+def uygula(ad, sira=0):
+    _, r = oku(ad)
+    liste = duvarlar(ad)
+    sira %= len(liste)
+    duvar = boya(liste[sira], ad, r)
+    for yol, icerik in dosyalar(r).items():
+        (CFG / yol).parent.mkdir(parents=True, exist_ok=True)
+        (CFG / yol).write_text(icerik)
+    (CFG / "hypr/hyprpaper.conf").write_text(
+        f"splash = false\n\nwallpaper {{\n    monitor =\n    path = {duvar}\n    fit_mode = cover\n}}\n")
+    with (CFG / "hypr/renkler-kilit.conf").open("a") as f:
+        f.write(f"$duvar = {duvar}\n")
+    sema = Path.home() / f".local/share/color-schemes/Tema-{ad}.colors"
+    sema.parent.mkdir(parents=True, exist_ok=True)
+    sema.write_text(kde_semasi(ad, r))
+    eski = durum()["tema"]
+    DURUM.parent.mkdir(parents=True, exist_ok=True)
+    DURUM.write_text(json.dumps({"tema": ad, "sira": sira}))
+    for k in (["hyprctl", "hyprpaper", "wallpaper", f",{duvar},cover"], ["hyprctl", "reload"],
+              ["pkill", "-USR1", "-x", "kitty"], 
+              *([["vicinae", "theme", "set", ad]] if ad != eski else []),
+              ["plasma-apply-colorscheme", f"Tema-{ad}"],
+              ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
+               "prefer-dark" if koyu_mu(r["bg"]) else "prefer-light"]):
+        if not shutil.which(k[0]):
+            continue  # KDE ya da Vicinae kurulu değil
+        s = subprocess.run(k, capture_output=True, text=True)
+        if s.returncode:
+            print(f"uyarı: {' '.join(k)}: {(s.stderr or s.stdout).strip()}", file=sys.stderr)
+
+
+def durum():
+    try:
+        return json.loads(DURUM.read_text())
+    except (OSError, ValueError):
+        return {"tema": "tokyo-night", "sira": 0}
+
+
+def main():
+    adlar = sorted({p.stem for k in TEMALAR for p in k.glob("*.toml")})
+    arg = sys.argv[1] if len(sys.argv) > 1 else None
+    if arg == "--test":
+        for ad in adlar:
+            _, r = oku(ad)
+            assert all(re.fullmatch(r"#[0-9a-f]{6}", v) for v in r.values()), (ad, r)
+            assert dosyalar(r) and duvarlar(ad) and kde_semasi(ad, r), ad
+        print(f"{len(adlar)} tema sağlam")
+    elif arg == "duvar":
+        d = durum()
+        uygula(d["tema"], duvarlar(d["tema"]).index(Path(sys.argv[2])) if len(sys.argv) > 2 else d["sira"] + 1)
+    elif arg is None:
+        isimler = {oku(ad)[0]: ad for ad in adlar}
+        s = subprocess.run(["vicinae", "dmenu", "-p", "Tema seç"], input="\n".join(isimler),
+                           capture_output=True, text=True).stdout.strip()
+        if s in isimler:
+            uygula(isimler[s])
+    elif arg in adlar:
+        uygula(arg)
+    else:
+        sys.exit("Bilinmeyen tema. Seçenekler:\n  " + "\n  ".join(adlar))
+
+
+if __name__ == "__main__":
+    main()

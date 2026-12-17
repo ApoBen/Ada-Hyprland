@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=audio/*;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+X-KDE-Submenu=Dönüştür
+Icon=document-export
+Actions=mp3;
+
+[Desktop Action mp3]
+Name=MP3 yap
+Icon=audio-mpeg
+Exec=@HOME@/.local/bin/donustur mp3 %F

@@ -1,0 +1,53 @@
+# Renkler 16 renk adıyla: kitty'nin, dolayısıyla "tema"nın renklerini izler
+add_newline = true
+format = """
+$directory$git_branch$git_status$nodejs$python$rust$c$dart$docker_context$cmd_duration
+$character"""
+
+[character]
+success_symbol = "[❯](bold purple)"
+error_symbol = "[❯](bold red)"
+
+[directory]
+style = "bold blue"
+truncation_length = 4
+truncate_to_repo = false
+read_only = " 󰌾"
+
+[git_branch]
+format = "[$symbol$branch]($style) "
+symbol = " "
+style = "purple"
+
+[git_status]
+format = '([$all_status$ahead_behind]($style) )'
+style = "yellow"
+
+[nodejs]
+format = "[ $version]($style) "
+style = "green"
+
+[python]
+detect_extensions = []  # tek tük .py dosyası yetmesin, proje klasörü olsun
+format = '[ $version( $virtualenv)]($style) '
+style = "yellow"
+
+[rust]
+format = "[ $version]($style) "
+style = "red"
+
+[c]
+format = "[ $version]($style) "
+style = "cyan"
+
+[dart]
+format = "[ $version]($style) "
+style = "cyan"
+
+[docker_context]
+disabled = true
+
+[cmd_duration]
+min_time = 2000
+format = "[󱎫 $duration]($style)"
+style = "bright-black"

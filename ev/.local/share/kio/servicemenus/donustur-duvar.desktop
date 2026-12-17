@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=image/*;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+X-KDE-RequiredNumberOfUrls=1
+Actions=duvar;
+
+[Desktop Action duvar]
+Name=Duvar kâğıdı yap
+Icon=preferences-desktop-wallpaper
+Exec=@HOME@/.local/bin/donustur duvar %F

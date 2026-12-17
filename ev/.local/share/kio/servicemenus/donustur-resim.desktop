@@ -1,0 +1,39 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=image/*;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+X-KDE-Submenu=Dönüştür
+Icon=document-export
+Actions=jpg;png;webp;kucult;pdf;yazi;
+
+[Desktop Action jpg]
+Name=JPG yap
+Icon=image-jpeg
+Exec=@HOME@/.local/bin/donustur jpg %F
+
+[Desktop Action png]
+Name=PNG yap
+Icon=image-png
+Exec=@HOME@/.local/bin/donustur png %F
+
+[Desktop Action webp]
+Name=WebP yap
+Icon=image-x-generic
+Exec=@HOME@/.local/bin/donustur webp %F
+
+[Desktop Action kucult]
+Name=Küçült (en çok 1920 px)
+Icon=zoom-out
+Exec=@HOME@/.local/bin/donustur kucult %F
+
+[Desktop Action pdf]
+Name=PDF yap (seçilenlerin hepsi tek dosya)
+Icon=application-pdf
+Exec=@HOME@/.local/bin/donustur pdf %F
+
+[Desktop Action yazi]
+Name=İçindeki yazıyı kopyala
+Icon=edit-copy
+Exec=@HOME@/.local/bin/donustur yazi %F

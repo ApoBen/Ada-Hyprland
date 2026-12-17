@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/pdf;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+X-KDE-Submenu=Dönüştür
+Icon=document-export
+Actions=pdf-resim;pdf-kucult;
+
+[Desktop Action pdf-resim]
+Name=Sayfaları resim yap
+Icon=image-png
+Exec=@HOME@/.local/bin/donustur pdf-resim %F
+
+[Desktop Action pdf-kucult]
+Name=Küçült
+Icon=zoom-out
+Exec=@HOME@/.local/bin/donustur pdf-kucult %F

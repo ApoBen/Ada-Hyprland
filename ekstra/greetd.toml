@@ -1,0 +1,7 @@
+[terminal]
+vt = 1
+
+[default_session]
+# Saat, son kullanıcıyı ve son oturumu (Hyprland/KDE) hatırlar; F3 ile oturum seçilir
+command = "tuigreet --time --time-format '%H:%M   %d.%m.%Y' --remember --remember-session --asterisks --width 50 --container-padding 2 --greeting 'Hoş geldin' --theme 'container=black;border=darkgray;title=white;greet=white;text=gray;prompt=white;input=white;time=white;action=darkgray;button=white' --sessions /usr/share/wayland-sessions:/usr/share/xsessions"
+user = "greeter"
