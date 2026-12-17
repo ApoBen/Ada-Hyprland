@@ -41,6 +41,7 @@
 | **KDE alışkanlıkları** | Alt+Tab, pencereyi kenara sürükleyip yarım / çeyrek ekran yapmak, Ctrl+Esc ile masaüstünü göstermek. |
 | **Tema** | `tema` komutu 30'dan fazla paletten birini seçip pencere kenarlarına, terminale, adaya, kilit ekranına ve Dolphin'e birlikte uygular. Varsayılanı AMOLED siyah. |
 | **Terminal** | kitty + fish + starship; açılışta pencere boyuna göre fastfetch. `yt arama` ile YouTube'u terminalden arar, mpv'de oynatır. |
+| **Markdown** | `.md` dosyasına çift tıklayınca kitty içinde glow ile karanlık temada açılır. |
 | **İmleç** | Kodla çizilen küçük piksel imleç seti (`uret.py`). |
 
 <table>

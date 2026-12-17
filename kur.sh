@@ -8,7 +8,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 PAKETLER=(hyprland hyprpaper hypridle hyprlock hyprpolkitagent xdg-desktop-portal-hyprland quickshell
   kitty fish starship zoxide fzf eza bat fd fastfetch btop dolphin otf-atkinsonhyperlegiblemono-nerd noto-fonts
   cliphist wl-clipboard grim slurp satty wf-recorder imagemagick ffmpeg tesseract tesseract-data-tur tesseract-data-eng
-  poppler ghostscript libnotify playerctl python-pyserial mpv yt-dlp libqalculate
+  poppler ghostscript libnotify playerctl python-pyserial mpv yt-dlp libqalculate glow
   network-manager-applet power-profiles-daemon wiremix bluetui)
 AUR=(vicinae-bin bibata-cursor-theme-bin hyprmoncfg)
 
@@ -36,6 +36,7 @@ while IFS= read -r -d '' kaynak; do
     chmod "$(stat -c %a "$kaynak")" "$hedef"
 done < <(find ev -type f -print0)
 
+command -v xdg-mime >/dev/null && xdg-mime default md-oku.desktop text/markdown  # .md çift tık: glow
 [[ -e $HOME/.config/hypr/kisisel.lua ]] || cp ekstra/kisisel.ornek.lua "$HOME/.config/hypr/kisisel.lua"
 satir='[ -r "$HOME/.config/bash/terminal.sh" ] && . "$HOME/.config/bash/terminal.sh"'
 grep -qF "$satir" "$HOME/.bashrc" 2>/dev/null || printf '\n%s\n' "$satir" >> "$HOME/.bashrc"

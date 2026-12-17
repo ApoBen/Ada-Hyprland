@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Markdown Oku
+Comment=Markdown dosyasını terminalde karanlık temayla gösterir (glow)
+Icon=text-markdown
+Exec=kitty --class tui -o remember_window_size=no -o initial_window_width=1000 -o initial_window_height=750 -e glow -p -s dark -w 110 %f
+MimeType=text/markdown;text/x-markdown;
+Terminal=false
+NoDisplay=true
