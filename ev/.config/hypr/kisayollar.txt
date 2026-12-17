@@ -40,3 +40,5 @@ Shift + Print → Farenin olduğu ekranı kaydet
 Super + Print → Aynı seçim ekranı
 Super + L → Kilitle
 Super + Shift + E → Oturumdan çık
+Terminalde Shift + ok / Home / End → Seç (Ctrl + Shift + ok: kelime kelime, Ctrl + A: hepsi)
+Terminalde seçiliyken Ctrl + C / Ctrl + X / Backspace → Kopyala / kes / sil; yazınca yerine yazar

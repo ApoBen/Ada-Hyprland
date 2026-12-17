@@ -40,7 +40,7 @@
 | **Corners** | Top left: all windows. Top right: a small terminal. Bottom right: show desktop. None of them work in fullscreen or games. |
 | **KDE habits** | Alt+Tab, drag a window to an edge for half / quarter screen, Ctrl+Esc to show the desktop. |
 | **Theme** | `tema` picks one of 30+ palettes and applies it to window borders, terminal, island, lock screen and Dolphin together. AMOLED black by default. |
-| **Terminal** | kitty + fish + starship, fastfetch sized to the window. `yt query` searches YouTube from the terminal and plays in mpv. |
+| **Terminal** | kitty + fish + starship, fastfetch sized to the window. Text is selected like in any app: Shift + arrows, Ctrl + A, Ctrl + C / X, Backspace. `yt query` searches YouTube from the terminal and plays in mpv. |
 | **Markdown** | Double-click a `.md` file to read it in kitty with glow, dark theme. |
 | **Cursor** | A small pixel cursor set drawn in code (`uret.py`). |
 
